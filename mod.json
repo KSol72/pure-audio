@@ -1,0 +1,37 @@
+{
+	"geode": "6.2.0",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "ksol72.pure-audio",
+	"name": "Pure Audio",
+	"version": "1.0.0",
+	"developer": "KSol72",
+	"description": "Plays songs the way they sound in the actual file. Brings back the treble that the game loses.",
+	"links": {
+		"source": "https://github.com/KSol72/pure-audio"
+	},
+	"tags": ["music", "enhancement", "offline"],
+	"early-load": true,
+	"settings": {
+		"fix-mp3": {
+			"name": "Fix MP3 Treble",
+			"description": "The game's MP3 decoder ruins everything <cy>above 16 kHz</c>. This decodes songs with Windows instead, which gets it right.\n\nApplies the <cg>next time a song is loaded</c>, so you can turn it on and off to compare.",
+			"type": "bool",
+			"default": true
+		},
+		"better-resampling": {
+			"name": "Better Resampling",
+			"description": "Songs with a sample rate of <cy>48 kHz</c> lose some treble when the game converts them. This uses a better conversion.",
+			"type": "bool",
+			"default": true,
+			"requires-restart": true
+		},
+		"move-limiter": {
+			"name": "Limiter After Volume",
+			"description": "The game turns the music down for a moment when <cy>several songs at once</c> get too loud, even if your music volume is low. With this it only does that when the sound would really <cr>distort</c>.\n\nA single song is never affected by this.",
+			"type": "bool",
+			"default": true
+		}
+	}
+}
