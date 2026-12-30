@@ -7,7 +7,7 @@
 	"name": "Pure Audio",
 	"version": "1.1.0",
 	"developer": "KSol72",
-	"description": "Plays songs the way they sound in the actual file. Brings back the treble that the game loses.",
+	"description": "Brings back the high sounds (treble) that songs lose in the game.",
 	"links": {
 		"source": "https://github.com/KSol72/pure-audio"
 	},
@@ -16,20 +16,20 @@
 	"settings": {
 		"fix-mp3": {
 			"name": "Fix MP3 Treble",
-			"description": "The game's MP3 decoder ruins everything <cy>above 16 kHz</c>. This decodes songs with Windows instead, which gets it right.\n\nApplies the <cg>next time a song is loaded</c>, so you can turn it on and off to compare.",
+			"description": "Brings back the <cy>high sounds</c> that MP3 songs lose in the game.\n\nTurn it on and off to compare. It changes the <cg>next time a song loads</c>.",
 			"type": "bool",
 			"default": true
 		},
 		"better-resampling": {
 			"name": "Better Resampling",
-			"description": "Songs with a sample rate of <cy>48 kHz</c> lose some treble when the game converts them. This uses a better conversion.",
+			"description": "Songs saved at <cy>48 kHz</c> lose some high sounds when the game converts them. This converts them better.",
 			"type": "bool",
 			"default": true,
 			"requires-restart": true
 		},
 		"move-limiter": {
 			"name": "Limiter After Volume",
-			"description": "The game turns the music down for a moment when <cy>several songs at once</c> get too loud, even if your music volume is low. With this it only does that when the sound would really <cr>distort</c>.\n\nA single song is never affected by this.",
+			"description": "When <cy>several songs play at once</c>, the game can turn the music down, even if your volume is low. With this on, it only does that when the music is <cr>really too loud</c>.\n\nA single song always sounds the same.",
 			"type": "bool",
 			"default": true
 		}

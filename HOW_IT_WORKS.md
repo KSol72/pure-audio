@@ -6,6 +6,13 @@ This explains the code for someone who is new to C++. The code itself was writte
 
 Geometry Dash plays sound with a library called FMOD. The MP3 decoder in the version of FMOD that the game uses gets the highest tones wrong. Windows has an MP3 decoder too, and it gets them right. This mod gives FMOD a new decoder that asks Windows, and makes the game's songs use it. It also changes two smaller things: how songs with another sample rate are converted, and when the volume limiter runs.
 
+## What the game gets wrong
+
+- **MP3 songs**: the game's decoder gets everything above 16 kHz wrong. In my tests it was between 0 and 17 dB too quiet, depending on the song.
+- **48 kHz songs**: the game converts them to 44.1 kHz in a cheap way, which makes the treble up to 3 dB quieter.
+
+Many adults can't hear much above 16 kHz, and songs with a low bitrate often have nothing up there to begin with. That's why not everyone hears a difference.
+
 ## Words you need
 
 - **MP3**: a song stored in a compressed form, as thousands of small pieces called **frames**. A **decoder** turns them back into sound.

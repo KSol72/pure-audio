@@ -2,35 +2,32 @@
 
 # Pure Audio
 
-A [Geode](https://geode-sdk.org) mod for Geometry Dash. It makes songs sound like the file they come from.
+A [Geode](https://geode-sdk.org) mod for Geometry Dash.
 
-The game loses some of a song's treble:
-
-- **MP3 songs**: the game's decoder gets everything above 16 kHz wrong. In my tests it was between 0 and 17 dB too quiet, depending on the song.
-- **48 kHz songs**: the game converts them to 44.1 kHz in a cheap way, which makes the treble up to 3 dB quieter.
-
-This mod fixes both. Songs keep their exact timing, so levels stay in sync.
+Songs lose some of their **high sounds** (treble) in the game. This mod brings them back, so songs sound like the original file. They stay perfectly in sync with your levels.
 
 ## Will I hear it?
 
-It depends on the song, your headphones and your ears. Bright, noisy songs change the most. Many adults can't hear much above 16 kHz, and songs with a low bitrate often have nothing up there to begin with.
+Maybe! The difference is small. It's easiest to hear in bright, noisy songs and with good headphones.
 
-To compare, turn Fix MP3 Treble off and on in the settings. It applies the next time a song is loaded.
+To compare, turn Fix MP3 Treble off and on in the settings. It changes the next time a song loads.
 
 ## Settings
 
+All of them are on by default.
+
 | Setting | What it does |
 |---|---|
-| Fix MP3 Treble | Decodes MP3 songs with Windows instead of the game's decoder |
-| Better Resampling | Uses a better conversion for 48 kHz songs. Needs a restart |
-| Limiter After Volume | Only turns the music down when several songs at once would really distort |
+| Fix MP3 Treble | Brings back the high sounds that MP3 songs lose |
+| Better Resampling | Does the same for songs saved at 48 kHz. Needs a restart |
+| Limiter After Volume | Stops the game from turning the music down too early when several songs play at once |
 
 ## Good to know
 
-- `.ogg` songs, sound effects and menu sounds were already fine, so they are not changed.
-- Songs longer than 20 minutes, files over 64 MB and most damaged files are played by the game like before.
-- It only works on Windows, because it uses the MP3 decoder of Windows.
-- A song takes about 10 MB of memory per minute while it is loaded.
+- Sound effects and menu sounds were already fine, so they don't change.
+- Songs over 20 minutes and files over 64 MB play like they do without the mod.
+- Songs need a bit more memory: about 10 MB for each minute.
+- It only works on Windows.
 
 ## Install
 
@@ -42,7 +39,7 @@ You need Windows, Geometry Dash 2.2091 and Geode 6.2.0 or newer.
 
 ## Code
 
-[HOW_IT_WORKS.md](HOW_IT_WORKS.md) explains every file and every hook. `test/codec_test.cpp` compares the decoder with the game's own.
+[HOW_IT_WORKS.md](HOW_IT_WORKS.md) explains the technical side: what the game gets wrong, every file and every hook.
 
 ## Made with AI
 
