@@ -4,7 +4,7 @@ Makes songs sound like the file they come from.
 
 Geometry Dash doesn't normalize or compress a song. But it does lose some of its **treble**:
 
-- <cy>MP3 songs</c>: the game's decoder gets everything above 16 kHz wrong. It ends up around 5 to 16 dB too quiet. This affects most songs from Newgrounds.
+- <cy>MP3 songs</c>: the game's decoder gets everything above 16 kHz wrong. In my tests it was between 0 and 17 dB too quiet, depending on the song.
 - <cy>48 kHz songs</c>: the game converts them to 44.1 kHz in a cheap way, which makes the treble up to 3 dB quieter.
 
 This mod fixes both. Songs keep their exact timing, so levels stay in sync.
@@ -19,7 +19,7 @@ You can turn <cy>Fix MP3 Treble</c> off and on in the settings to compare. It ap
 
 - Your music volume works like before, and quiet songs stay quiet.
 - .ogg songs, sound effects and menu sounds were already fine, so they are not changed.
-- Songs longer than 20 minutes and damaged files are played by the game like before.
+- Songs longer than 20 minutes, files over 64 MB and most damaged files are played by the game like before.
 - A song takes about 10 MB of memory per minute while it is loaded.
 
 # AI Disclaimer

@@ -19,6 +19,15 @@ using namespace geode::prelude;
 // - The limiter only does something above 0 dB, which a single song never reaches. Songs that play
 //   on top of each other do, and since it comes before the music volume, it then turns them down
 //   even when they are played quietly. Fixed by moving it behind the music volume.
+//
+// The first two need hooks on FMOD itself, because the game's functions leave no room for them:
+//
+// - The resampler can only be changed after FMOD::System was created and before it is initialized.
+//   The game does both in the middle of setupAudioEngine.
+// - Every song goes through createStream with a hint that it is an MP3, and then FMOD uses its own
+//   decoder without asking any other. The game calls it from several places.
+//
+// Both only change the arguments, only for the game's own FMOD system, and always call the original.
 
 namespace {
     std::atomic<bool> s_fixMp3 = true;
@@ -91,9 +100,10 @@ namespace {
         }
     }
 
-    template <class Detour>
-    void hookFmod(char const* symbol, Detour detour, char const* name) {
-        auto address = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"fmod.dll"), symbol));
+    // Geode's $modify only works for the game and cocos2d, not for FMOD.
+    template <class Function, class Detour>
+    void hookFmod(Function function, Detour detour, char const* name) {
+        auto address = reinterpret_cast<void*>(addresser::getNonVirtual(function));
         if (!address) return log::error("{} not found", name);
         if (auto result = Mod::get()->hook(address, detour, name); !result) {
             log::error("Unable to hook {}: {}", name, result.unwrapErr());
@@ -125,9 +135,6 @@ $execute {
     listenForSettingChanges<bool>("fix-mp3", [](bool value) { s_fixMp3 = value; });
     listenForSettingChanges<bool>("move-limiter", [](bool value) { placeLimiter(value); });
 
-    hookFmod("?init@System@FMOD@@QEAA?AW4FMOD_RESULT@@HIPEAX@Z", &initHook, "FMOD::System::init");
-    hookFmod(
-        "?createStream@System@FMOD@@QEAA?AW4FMOD_RESULT@@PEBDIPEAUFMOD_CREATESOUNDEXINFO@@PEAPEAVSound@2@@Z",
-        &createStreamHook, "FMOD::System::createStream"
-    );
+    hookFmod(&FMOD::System::init, &initHook, "FMOD::System::init");
+    hookFmod(&FMOD::System::createStream, &createStreamHook, "FMOD::System::createStream");
 }

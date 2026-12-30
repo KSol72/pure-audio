@@ -6,6 +6,7 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#include <process.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -20,7 +21,6 @@
 #include <memory>
 #include <mutex>
 #include <new>
-#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -33,9 +33,9 @@ namespace {
     // Songs are kept in memory while they are open. That is about 10 MB per minute, so very long
     // ones are left to FMOD.
     constexpr size_t MAX_SECONDS = 20 * 60;
+    // 20 minutes at the highest bitrate are 48 MB. The rest is room for a cover picture.
+    constexpr size_t MAX_FILE_SIZE = 64 * 1024 * 1024;
 
-    std::atomic<int> s_decoded = 0;
-    std::atomic<int> s_rejected = 0;
     std::atomic<songcodec::Report> s_report = nullptr;
 
     void report(int rate, int seconds) {
@@ -83,21 +83,38 @@ namespace {
         }
     };
 
+    using File = std::unique_ptr<uint8_t[]>;
+
     // A song that is decoded in the background, several hundred times faster than it plays.
     class Song {
     public:
-        Song(std::vector<uint8_t> file, mp3::Stream const& info, uint64_t key)
-            : m_file(std::move(file)), m_info(info), m_key(key),
-              m_length(size_t(info.frames) * info.samplesPerFrame),
-              // Zeroed, so whatever the decoder doesn't fill in is silent.
-              m_pcm(static_cast<int16_t*>(std::calloc(m_length * info.channels, sizeof(int16_t)))) {
-            if (!m_pcm) throw std::bad_alloc();
-            m_thread = std::thread([this] { this->run(); });
+        // Returns null if there is not enough memory or no thread for it. Songs are big, so that can
+        // really happen, and FMOD takes over then.
+        static std::shared_ptr<Song> create(File file, mp3::Stream const& info, uint64_t key) {
+            auto song = std::make_shared<Song>(std::move(file), info, key);
+            // Zeroed, so whatever the decoder doesn't fill in is silent.
+            song->m_pcm = static_cast<int16_t*>(std::calloc(song->m_length * info.channels, sizeof(int16_t)));
+            if (!song->m_pcm) return nullptr;
+            // Not std::thread, because it throws an exception if it can't start. Not a shared pool of
+            // threads either: FMOD waits for this one, so it must not have to queue behind other work.
+            song->m_thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, [](void* self) -> unsigned {
+                static_cast<Song*>(self)->run();
+                return 0;
+            }, song.get(), 0, nullptr));
+            if (!song->m_thread) return nullptr;
+            return song;
         }
+
+        // Only for create().
+        Song(File file, mp3::Stream const& info, uint64_t key)
+            : m_file(std::move(file)), m_info(info), m_key(key), m_length(size_t(info.frames) * info.samplesPerFrame) {}
 
         ~Song() {
             m_cancel = true;
-            if (m_thread.joinable()) m_thread.join();
+            if (m_thread) {
+                WaitForSingleObject(m_thread, INFINITE);
+                CloseHandle(m_thread);
+            }
             std::free(m_pcm);
         }
 
@@ -119,11 +136,11 @@ namespace {
         int16_t const* at(size_t sample) const { return m_pcm + sample * m_info.channels; }
 
     private:
-        std::vector<uint8_t> m_file;
+        File m_file;
         mp3::Stream m_info;
         uint64_t m_key;
         size_t m_length;
-        int16_t* m_pcm;
+        int16_t* m_pcm = nullptr;
 
         std::mutex m_mutex;
         std::condition_variable m_changed;
@@ -131,7 +148,7 @@ namespace {
         bool m_done = false;
         bool m_failed = false;
         std::atomic<bool> m_cancel = false;
-        std::thread m_thread;
+        HANDLE m_thread = nullptr;
 
         void run() {
             auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -139,7 +156,7 @@ namespace {
             bool ok = this->decode(written);
             if (SUCCEEDED(com)) CoUninitialize();
 
-            m_file = {};
+            m_file.reset();
             {
                 std::lock_guard lock(m_mutex);
                 // One missing frame at the very end is normal, some encoders write an incomplete one.
@@ -153,7 +170,7 @@ namespace {
             auto const& mf = MediaFoundation::get();
 
             ComPtr<IStream> stream;
-            stream.ptr = mf.createMemStream(m_file.data() + m_info.begin, UINT(m_info.end - m_info.begin));
+            stream.ptr = mf.createMemStream(m_file.get() + m_info.begin, UINT(m_info.end - m_info.begin));
             if (!stream.ptr) return false;
 
             ComPtr<IMFByteStream> bytes;
@@ -235,16 +252,17 @@ namespace {
         FMOD_CODEC_WAVEFORMAT format{};
     };
 
-    uint64_t hash(std::vector<uint8_t> const& data) {
-        uint64_t value = 14695981039346656037ull ^ data.size();
+    // Only has to tell a player's songs apart (FNV-1a, but with 8 bytes at a time).
+    uint64_t hash(uint8_t const* data, size_t size) {
+        uint64_t value = 14695981039346656037ull ^ size;
         size_t i = 0;
-        for (; i + 8 <= data.size(); i += 8) {
+        for (; i + 8 <= size; i += 8) {
             uint64_t word;
-            std::memcpy(&word, data.data() + i, 8);
+            std::memcpy(&word, data + i, 8);
             value = (value ^ word) * 1099511628211ull;
             value ^= value >> 32;
         }
-        for (; i < data.size(); i++) value = (value ^ data[i]) * 1099511628211ull;
+        for (; i < size; i++) value = (value ^ data[i]) * 1099511628211ull;
         return value;
     }
 
@@ -252,7 +270,7 @@ namespace {
         if (!MediaFoundation::get().ok) return nullptr;
 
         unsigned int size = 0;
-        if (FMOD_CODEC_FILE_SIZE(state, &size) != FMOD_OK || size < 128 || size == ~0u) return nullptr;
+        if (FMOD_CODEC_FILE_SIZE(state, &size) != FMOD_OK || size < 128 || size > MAX_FILE_SIZE) return nullptr;
         if (FMOD_CODEC_FILE_SEEK(state, 0, FMOD_CODEC_SEEK_METHOD_SET) != FMOD_OK) return nullptr;
 
         // Don't read the whole file if it is something else. An MP3 can start with anything, though.
@@ -262,20 +280,20 @@ namespace {
         for (auto other : { "OggS", "RIFF", "fLaC", "FORM" }) if (std::memcmp(start, other, 4) == 0) return nullptr;
         if (FMOD_CODEC_FILE_SEEK(state, 0, FMOD_CODEC_SEEK_METHOD_SET) != FMOD_OK) return nullptr;
 
-        std::vector<uint8_t> file(size);
+        File file(new (std::nothrow) uint8_t[size]);
+        if (!file) return nullptr;
         size_t total = 0;
         while (total < size) {
             unsigned int read = 0;
-            auto result = FMOD_CODEC_FILE_READ(state, file.data() + total, unsigned(size - total), &read);
+            auto result = FMOD_CODEC_FILE_READ(state, file.get() + total, unsigned(size - total), &read);
             total += read;
             if (result != FMOD_OK || !read) break;
         }
-        file.resize(total);
 
-        auto info = mp3::scan(file.data(), file.size());
+        auto info = mp3::scan(file.get(), total);
         if (!info || size_t(info->frames) * info->samplesPerFrame > MAX_SECONDS * info->rate) return nullptr;
 
-        auto key = hash(file);
+        auto key = hash(file.get(), total);
         auto& cache = Cache::get();
         {
             std::lock_guard lock(cache.mutex);
@@ -283,7 +301,8 @@ namespace {
             if (cache.last && cache.last->key() == key) return cache.last;
         }
 
-        auto song = std::make_shared<Song>(std::move(file), *info, key);
+        auto song = Song::create(std::move(file), *info, key);
+        if (!song) return nullptr;
         // Make sure that the decoder accepts the file while FMOD can still take over.
         if (!song->waitFor(size_t(info->rate) / 4)) {
             std::lock_guard lock(cache.mutex);
@@ -299,43 +318,32 @@ namespace {
 
     FMOD_RESULT F_CALLBACK onOpen(FMOD_CODEC_STATE* state, FMOD_MODE, FMOD_CREATESOUNDEXINFO* info) {
         if (!info || info->userdata != songcodec::marker()) return FMOD_ERR_FORMAT;
-        try {
-            auto song = load(state);
-            if (!song) {
-                FMOD_CODEC_FILE_SEEK(state, 0, FMOD_CODEC_SEEK_METHOD_SET);
-                s_rejected++;
-                report(0, 0);
-                return FMOD_ERR_FORMAT;
-            }
 
-            auto playback = std::make_unique<Playback>();
-            auto& format = playback->format;
-            format.name = nullptr;
-            format.format = FMOD_SOUND_FORMAT_PCM16;
-            format.channels = song->info().channels;
-            format.frequency = song->info().rate;
-            format.lengthpcm = unsigned(song->length());
-            format.lengthbytes = unsigned(song->length() * song->info().channels * sizeof(int16_t));
-            format.pcmblocksize = 0;
-            format.loopstart = 0;
-            format.loopend = int(song->length()) - 1;
-            format.mode = FMOD_DEFAULT;
-            format.channelmask = 0;
-            format.channelorder = FMOD_CHANNELORDER_DEFAULT;
-            format.peakvolume = 0;
-
-            playback->song = std::move(song);
-            state->waveformat = &format;
-            state->numsubsounds = 0;
-            state->plugindata = playback.release();
-            s_decoded++;
-            report(format.frequency, int(format.lengthpcm / format.frequency));
-            return FMOD_OK;
-        }
-        catch (std::exception const&) {
-            s_rejected++;
+        auto song = load(state);
+        if (!song) {
+            // With this error, FMOD asks its own decoders next.
+            FMOD_CODEC_FILE_SEEK(state, 0, FMOD_CODEC_SEEK_METHOD_SET);
+            report(0, 0);
             return FMOD_ERR_FORMAT;
         }
+
+        auto playback = std::make_unique<Playback>();
+        auto& format = playback->format;
+        format.format = FMOD_SOUND_FORMAT_PCM16;
+        format.channels = song->info().channels;
+        format.frequency = song->info().rate;
+        format.lengthpcm = unsigned(song->length());
+        format.lengthbytes = unsigned(song->length() * song->info().channels * sizeof(int16_t));
+        format.loopend = int(song->length()) - 1;
+        format.mode = FMOD_DEFAULT;
+        format.channelorder = FMOD_CHANNELORDER_DEFAULT;
+
+        playback->song = std::move(song);
+        state->waveformat = &format;
+        state->numsubsounds = 0;
+        state->plugindata = playback.release();
+        report(format.frequency, int(format.lengthpcm / format.frequency));
+        return FMOD_OK;
     }
 
     FMOD_RESULT F_CALLBACK onClose(FMOD_CODEC_STATE* state) {
@@ -399,6 +407,3 @@ FMOD_RESULT songcodec::install(FMOD::System* system) {
 }
 
 void songcodec::setReport(Report report) { s_report = report; }
-
-int songcodec::decodedCount() { return s_decoded; }
-int songcodec::rejectedCount() { return s_rejected; }

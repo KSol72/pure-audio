@@ -19,8 +19,4 @@ namespace songcodec {
     // Called for each song, on one of FMOD's threads. The rate is 0 if it was handed back to FMOD.
     using Report = void(*)(int rate, int seconds);
     void setReport(Report report);
-
-    // How many songs this codec has decoded, and how many it handed back to FMOD.
-    int decodedCount();
-    int rejectedCount();
 }

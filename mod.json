@@ -5,7 +5,7 @@
 	},
 	"id": "ksol72.pure-audio",
 	"name": "Pure Audio",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"developer": "KSol72",
 	"description": "Plays songs the way they sound in the actual file. Brings back the treble that the game loses.",
 	"links": {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -92,10 +93,12 @@ namespace mp3 {
             auto frame = parseFrame(data + pos, size - pos);
             if (!frame) break;
             if (frame->version != first->version || frame->rate != first->rate || frame->channels != first->channels) return std::nullopt;
-            if (pos + frame->size > size) break;
+            // FMOD still counts the last frame if up to 3 of its bytes are missing. This is measured, by
+            // cutting several songs at every byte.
+            if (pos + frame->size > size + 3) break;
             stream.frames++;
             pos += frame->size;
-            stream.end = pos;
+            stream.end = std::min(pos, size);
         }
 
         // Audio that continues after something unreadable: how that is timed is up to FMOD.
